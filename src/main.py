@@ -2,8 +2,12 @@ import configparser
 import json
 import os
 import logging
-from dag_creator import DAGCreator
+import time
+import csv
 from plan_executor import PlanExecutor
+from agent import Agent
+
+
 
 def load_data_models(filepath):
     """Loads Smart Data Models from a JSON file."""
@@ -44,12 +48,12 @@ def main():
     openai_api_key = config.get('openai', 'api_key')
     fiware_host = config.get('fiware', 'host')
     fiware_port = config.getint('fiware', 'port')
+    experiment_ts = int(time.time())  # epoch in seconds
 
     if 'YOUR_OPENAI_API_KEY' in openai_api_key:
         print("ERROR: Please update 'config.ini' with your OpenAI API key.")
         return
     logger.info(f"Configuration loaded - FIWARE host: {fiware_host}, port: {fiware_port}")
-
 
     # 1. Load external resources
     data_models = load_data_models('data_models.json')
@@ -58,42 +62,52 @@ def main():
         print("Failed to load data models. Exiting.")
         return
 
-    # 2. Initialize components
-    dag_creator = DAGCreator(openai_api_key)
-
-
-    # 3. Get user task
+    # 2. Read user tasks in the tasks file and create output files
     try:
         user_task_path = os.path.join('tasks', 'user_task.txt')
         logger.info(f"Attempting to read user task from '{user_task_path}'")
         with open(user_task_path, 'r') as f:
-            user_task = f.readline().strip()
-        logger.info(f"User task read from file: {user_task}")
+            user_tasks = [line for line in f.readlines() if not line.strip().startswith('#')]
+
     except FileNotFoundError:
-        user_task = ""
+        user_tasks = ""
 
-    if not user_task:
+    if not user_tasks:
         logger.info("No user task found in file. Waiting for user input.")
-        user_task = input("Please enter your task: ")
+        user_tasks = input("Please enter your task: ")
 
-    logger.info(f"Received query: {user_task}")
+    logger.info(f"Tasks file read: {len(user_tasks)} tasks")
 
-    # 4. Create the DAG plan structure
-    dag_structure = dag_creator.create_dag_plan(user_task, {"data_models": data_models, "fiware_host": fiware_host, "fiware_port": fiware_port})
-    if not dag_structure:
-        logger.info("Could not create a valid DAG structure. Exiting.")
-        logger.error("the dag_structure is: " + json.dumps(dag_structure, indent=2))
-        return
-    logger.info(f"Created DAG structure:\n {json.dumps(dag_structure, indent=2)}")
+    # 3. Send one task by one to the agent to solve them
+    responses = []
+    id = 0
+    CB_params = {
+        "fiware_host": config.get('fiware', 'host'),
+        "fiware_port": config.getint('fiware', 'port'),
+        "data_models": data_models
+    }
+    for task in user_tasks:
+        id = id + 1
+        agent = Agent(openai_api_key, CB_params, task)
+        logger.info(f"User task read from file: {task}")
+        agent.send_message_to_llm(task)
+        llm_final_response = agent.get_final_response()
+        response = {
+            "id": id,
+            "task": task,
+            "llm_final_response": llm_final_response
+        }
+        responses.append(response)
 
-    # 5. Populate the details for each node in the DAG
-    nodes = dag_creator.create_node_details(user_task, dag_structure)
-    logger.info("Created nodes:\n" + json.dumps(nodes, indent=2))
+    # 4. write down the responses in a file
+    responses_file =  os.path.join('tasks', f'responses_{experiment_ts}.csv')
+    with open(responses_file, 'w') as f:
+        writer = csv.writer(f)
+        writer.writerow(['id', 'task', 'llm_final_response'])
+        for response in responses:
+            logger.info(f"Response {response}")
+            writer.writerow([response['id'], response['task'], response['llm_final_response']])
 
-    # 6. Execute the plan
-    logger.info("Executing the plan")
-    plan_executor = PlanExecutor(fiware_host, fiware_port)
-    plan_executor.execute_dag(dag_structure, nodes, fiware_host, fiware_port, user_task, dag_creator)
     logger.info("Execution completed")
 
 

@@ -46,28 +46,28 @@ class FiwareClient:
             logger.info(f"Successfully retrieved entities. Response contains {len(response_data) if isinstance(response_data, list) else 'data'}")
             logger.debug(f"Response data: {json.dumps(response_data, indent=2)}")
 
-            return response_data
+            return response
 
         except requests.exceptions.ConnectionError as e:
             logger.error(f"Connection error when connecting to FIWARE: {e}")
             logger.error(f"Check if the FIWARE Context Broker is running at {self.base_url}")
-            return e
+            return response
         except requests.exceptions.Timeout as e:
             logger.error(f"Timeout error when connecting to FIWARE: {e}")
-            return e
+            return response
         except requests.exceptions.HTTPError as e:
             logger.error(f"HTTP error when connecting to FIWARE: {e}")
             logger.error(f"Response status code: {e.response.status_code if hasattr(e, 'response') else 'Unknown'}")
             logger.error(f"Response text: {e.response.text if hasattr(e, 'response') else 'Unknown'}")
-            return e
+            return response
         except requests.exceptions.RequestException as e:
             logger.error(f"General request error when connecting to FIWARE: {e}")
-            return e
-        except json.JSONDecodeError as e:
+            return response
+        except json.JSONDeodeError as e:
             logger.error(f"Failed to parse JSON response: {e}")
             logger.error(f"Response text: {response.text}")
-            return e
+            return response
         except Exception as e:
             logger.error(f"Unexpected error in get_entities: {e}")
             logger.exception("Full traceback:")
-            return e
+            return response
